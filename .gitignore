@@ -1,0 +1,10 @@
+node_modules/
+*.log
+token.txt
+.session-edits*
+.session-recycle/
+*.bak-*
+*.tmp
+*.zstd
+MEMORY.md
+MEMORY-details.md
