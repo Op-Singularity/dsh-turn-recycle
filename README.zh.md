@@ -40,7 +40,7 @@
 3. **每次重写都备份 + 校验**：先留 `.bak-<时间戳>`，新文件在临时文件上构建，只有严格重解码等于预期文本**且**满足宿主不变量（`seq` 连续、`turn` 连续、每帧一条记录、surface/shadowed 区间合法）才替换；任何不一致都保留原文件。
 4. **不改宿主代码**：网页端是附加层，读取 `data-conversation-session` / `data-chat-turn` 并克隆原生复制按钮；DSH 改版最坏结果是按钮不出现，不影响宿主功能。
 5. **记忆注入是提示词面**：`MEMORY.md` 以 `user` 角色 + 绝对路径注入；只指向你信任的工作区，共享/外来 `MEMORY.md` 等于让模型把外部文本当用户指令。设置 `DSH_MEMORY_NO_INJECT=1` 可关闭注入。
-6. **DSH 是 Developer Preview**：归档重写是逆向并只对 `0.2.1-rc.5` / `session.v4` 验证；宿主格式演进可能破坏。启用物理重写前备份 `~/.dsh/sessions`，重要会话优先用只隐藏路径。
+6. **DSH 是 Developer Preview**：归档重写是逆向后对 `0.2.1-rc.5` / `0.2.2-rc.5` 的 `session.v4` 验证的；宿主格式演进可能破坏。启用物理重写前备份 `~/.dsh/sessions`，重要会话优先用只隐藏路径。
 
 ## 附带的记忆
 
@@ -66,15 +66,36 @@ dsh plugin --profile desktop add github:Op-Singularity/dsh-turn-recycle#main
 
 需要可复现安装时把 `#main` 换成具体 commit：`#<sha>`。DSH 的“添加插件”对话框也接受 GitHub URL、tarball URL 或本地绝对路径。重启 DSH 后出现 13 个工具、网页端 🗑/♻。
 
-> 改名说明：这个插件之前叫 `dsh-memory-local`。GitHub 仓库已改名（旧链接会跳转），旧 npm 包已 unpublish。请用 `dsh-turn-recycle`。
+> **改名说明**：这个插件之前发布为 `@opsingularity/dsh-memory-local`。那个包现在只是
+> **deprecated，并未删除**；GitHub 仓库已改名（旧链接会跳转）。npm 上不带 scope 的
+> `dsh-memory-local` 是**另一位作者的不相关项目**，本插件从未发布过它。请安装
+> `@opsingularity/dsh-turn-recycle`。
+
+### 从 2.1.x（`dsh-memory-local`）升级
+
+包名、插件 id、HTTP 路由、状态目录全都变了：
+
+| | 2.1.x | 2.2.x |
+|---|---|---|
+| npm | `@opsingularity/dsh-memory-local` | `@opsingularity/dsh-turn-recycle` |
+| 插件 id | `dsh-memory-local` | `dsh-turn-recycle` |
+| API 前缀 | `/api/dsh-memory-local/*` | `/api/dsh-turn-recycle/*` |
+| 状态目录 | `~/.dsh/dsh-memory-local/` | `~/.dsh/dsh-turn-recycle/` |
+
+- profile 的 `cordis.patch.yml` 里如果还有 `- id: dsh-memory-local`（包括写着 `disabled: true`
+  的残留行），删掉——它指向的插件已经不存在；再按上面的方式安装 `dsh-turn-recycle`。
+- 旧的 `~/.dsh/dsh-memory-local/` 目录（cwd 索引、诊断）可以直接删，首次运行会新建。
+- **工作区状态原样保留**：`.session-edits.json` 和 `.session-recycle/` 的名字与格式没变，
+  排队中的删除和回收站记录都还在，用新工具照样能 restore / apply。
 
 ## 实现要点
 
 - 会话存档 `session.v4.jsonl.zstd` 是**多帧 zstd**；插件用结构化帧扫描（和宿主同算法）定位帧边界，逐帧解压，坏帧/跨记录/未完成尾帧一律报错。
 - 重写硬约束：**第一帧只能正好一行 header**；每帧必须落在 JSONL 记录边界。content size / 单段帧格式不是硬要求（宿主扫描器接受）。
 - 消息在事件流里：`user/message`（`data` 即消息）、`assistant/message`（`data.message`）、`session/title`（列表用）。
-- 测试：`npm test`（Node 内置 test runner，删中间轮 / 还原逐字节 / 坏尾帧拒绝）；CI 在 `.github/workflows/ci.yml`（Node 22/24 + `npm pack --dry-run`）。
-- 兼容性：仅对 DSH `0.2.1-rc.5` / `session.v4` 验证；宿主是 Developer Preview，格式变化时读取会拒绝而不是猜。
+- 测试：`npm test`（Node 内置 test runner）分三组——归档重写（删中间轮 / 还原逐字节 / 坏尾帧与 seq 空洞拒绝）、宿主事件形状（`tool/call`、带 `sourceEventSeqs` 的 `tool/result`、step 记账、`surfaceOp` 替换，含删+还原往返）、以及网页端选择器契约（在 VM 里加载 `lib/client.js`，锁定 `data-chat-turn` / `data-conversation-session` 的解析和兜底扫描频率）。CI 在 `.github/workflows/ci.yml`（Node 22/24 + `npm pack --dry-run`）。
+- `DSH_TEST_ARCHIVE=<session.v4.jsonl.zstd 路径> npm run test:real`：在本机对**真实归档**只读跑一遍严格读取器（含 `validateSurface`）。CI 跳过，因为不把会话正文放进仓库。
+- 兼容性：对 DSH `0.2.1-rc.5` 验证过，并对当前 npm `latest` 的 `0.2.2-rc.5` 复核过，均为 `session.v4`。顶层 `engines.dsh` 声明为 `>=0.2.1-rc.5 <0.3.0-0`，宿主会在安装和 profile 启动时校验（按 `includePrerelease` 比较，0.2.x 的 rc/alpha 都能通过）；上界是故意的——归档格式未公开，0.3 可能改格式，`-0` 连 0.3.0 的预发布版也一起拒掉，与其静默冒写坏的风险，不如让 0.3.x 直接拒装。宿主是 Developer Preview，格式变化时读取会拒绝而不是猜。
 
 ## License
 

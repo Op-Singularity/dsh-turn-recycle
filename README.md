@@ -59,7 +59,7 @@ This plugin **can edit session archives**, so it is built around not losing data
 3. **Every rewrite is backed up and verified.** A `.bak-<ts>` copy is made; the new file is built in a temp file and swapped in only after a strict re-decode matches the expected text *and* the Host's own invariants (contiguous `seq`, contiguous `turn`, one record per zstd frame, legal surface/shadowed spans). Any mismatch leaves the original untouched.
 4. **No Host code is patched.** The web UI layer is additive: it reads `data-conversation-session` / `data-chat-turn` and clones the native copy button. If DSH changes its DOM the worst case is that the button does not appear — the Host keeps working.
 5. **Memory injection is a prompt surface.** `MEMORY.md` is injected as a `user`-role message with its absolute path. Only point a workspace at notes you trust; a shared or foreign `MEMORY.md` is effectively user instructions to the model. Set `DSH_MEMORY_NO_INJECT=1` to disable injection.
-6. **DSH is a Developer Preview.** This plugin's archive rewriting is reverse-engineered and verified against DSH `0.2.1-rc.5` (`session.v4`). A future Host format change can break it. Back up `~/.dsh/sessions` before enabling physical rewrite, and prefer the hide-only path for important sessions.
+6. **DSH is a Developer Preview.** This plugin's archive rewriting is reverse-engineered and verified against DSH `0.2.1-rc.5` and `0.2.2-rc.5` (`session.v4`). A future Host format change can break it. Back up `~/.dsh/sessions` before enabling physical rewrite, and prefer the hide-only path for important sessions.
 
 ## Deleting a single Q&A (tools)
 
@@ -130,14 +130,43 @@ The DSH **Add plugin** dialog also accepts a GitHub URL, a tarball URL, or an ab
 local path. After adding, restart DSH. The 13 agent tools appear as `session_*`,
 `recycle_*`, and `memory_*`, and the in-chat 🗑 / ♻ buttons appear in the web UI.
 
-> This plugin was previously published as `dsh-memory-local`. The GitHub repository was
-> renamed and redirects; the old npm package has been unpublished. Use
-> `dsh-turn-recycle` from now on.
+> **Renamed.** This plugin was previously published as `@opsingularity/dsh-memory-local`.
+> That package is deprecated (not deleted) and the GitHub repository was renamed — old
+> links redirect. The unscoped npm name `dsh-memory-local` belongs to an unrelated
+> project by a different author; this plugin never published under it. Install
+> `@opsingularity/dsh-turn-recycle`.
+
+### Upgrading from 2.1.x (`dsh-memory-local`)
+
+The package name, plugin id, HTTP routes and state directory all changed:
+
+| | 2.1.x | 2.2.x |
+|---|---|---|
+| npm | `@opsingularity/dsh-memory-local` | `@opsingularity/dsh-turn-recycle` |
+| plugin id | `dsh-memory-local` | `dsh-turn-recycle` |
+| API prefix | `/api/dsh-memory-local/*` | `/api/dsh-turn-recycle/*` |
+| state dir | `~/.dsh/dsh-memory-local/` | `~/.dsh/dsh-turn-recycle/` |
+
+- If your profile's `cordis.patch.yml` has a `- id: dsh-memory-local` entry (including
+  a `disabled: true` leftover), delete it — it now points at a plugin that no longer
+  exists. Then add `dsh-turn-recycle` as above.
+- The old `~/.dsh/dsh-memory-local/` directory (cwd index, diagnostics) can be deleted;
+  a new one is created on first run.
+- **Your workspace state carries over**: `.session-edits.json` and `.session-recycle/`
+  keep the same names and format, so queued deletes and recycle-bin records survive the
+  rename. Pending work can still be applied with the new tools.
 
 ## Compatibility
 
-- Tested against **DeepSeek Harness 0.2.1-rc.5**, `session.v4` archives.
-- `dsh.engines.dsh` is declared as `>=0.2.1-rc.5`; the Host is a Developer Preview and may change the archive format. The reader is strict: an unknown/changed format is refused, not guessed.
+- Tested against **DeepSeek Harness 0.2.1-rc.5** and re-checked against **0.2.2-rc.5**
+  (the current npm `latest`), `session.v4` archives.
+- Top-level `engines.dsh` is declared as `>=0.2.1-rc.5 <0.3.0-0`, which the Host
+  enforces at install and profile startup (with `includePrerelease`, so 0.2.x
+  prereleases pass). The upper bound is deliberate: the archive format is undocumented
+  and a 0.3 line may change it — `-0` also excludes 0.3.0 prereleases. A 0.3.x install
+  is refused rather than silently risking a rewrite.
+- The Host is a Developer Preview. The reader is strict: an unknown or changed format
+  is refused, not guessed.
 - The DOM layer depends on `data-conversation-session` / `data-chat-turn`; if the Host changes those attributes, the buttons disappear but the Host is unaffected.
 
 ## Roadmap
@@ -146,7 +175,18 @@ local path. After adding, restart DSH. The 13 agent tools appear as `session_*`,
 
 ## Development
 
-- `npm test` (Node's built-in test runner) runs fixture tests for the archive rewriter: delete a middle turn, guarantee contiguous `seq`/`turn`, restore to byte-identical content, and refuse torn frames.
+- `npm test` (Node's built-in test runner) runs:
+  - archive-rewriter fixtures: delete a middle turn, keep `seq`/`turn` contiguous,
+    restore to byte-identical content, refuse torn frames and seq gaps;
+  - host-shaped fixtures: the real event vocabulary (`tool/call`, `tool/result` with
+    `sourceEventSeqs`, step bookkeeping, `surfaceOp` replacements), including a
+    delete + restore round trip;
+  - a **client selector contract** test that loads `lib/client.js` in a VM and pins how
+    `data-chat-turn` / `data-conversation-session` are parsed and how often the
+    fallback scan runs.
+- `DSH_TEST_ARCHIVE=<path-to-session.v4.jsonl.zstd> npm run test:real` validates the
+  strict reader against a real archive on your machine, read-only. CI skips it because
+  transcript data is not checked in.
 - `.github/workflows/ci.yml` runs syntax checks, the tests, and `npm pack --dry-run` on Node 22 and 24.
 
 ## Notes / limits

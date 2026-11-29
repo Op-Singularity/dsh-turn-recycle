@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.1
+- **version guard actually works now.** The DSH range moved from the ignored `dsh.engines.dsh` to top-level `engines.dsh` (`>=0.2.1-rc.5 <0.3.0-0`), which the Host reads at install and profile startup (it compares with `includePrerelease`). Previously the manifest declared no constraint the Host could see, so a mismatched Host was accepted silently.
+- `engines.dsh` now has an upper bound: the archive format is undocumented, so 0.3.x is refused rather than risking a rewrite against a changed format. `<0.3.0-0` also rejects 0.3.0 prereleases.
+- **client**: the 2-second polling timer became a 5-second fallback that is skipped while the tab is hidden; `MutationObserver` remains the reactive path. Added a `visibilitychange` rescan when the tab comes back.
+- **tests**: new selector-contract test for `lib/client.js` (`data-chat-turn` / `data-conversation-session` parsing, module-loader id, scan cadence); new host-shaped archive test covering tool calls/results, step bookkeeping and `surfaceOp` replacements; opt-in `DSH_TEST_ARCHIVE=<path> npm run test:real` validates the strict reader against a real archive read-only.
+- **docs**: corrected the rename note — `@opsingularity/dsh-memory-local` is deprecated (not unpublished), and the unscoped npm name belongs to an unrelated project; added an "Upgrading from 2.1.x" section (plugin id, routes, state dir, what survives).
+- compatibility re-checked against DSH `0.2.2-rc.5` (current npm `latest`) as well as `0.2.1-rc.5`.
+
 ## 2.2.0
 - **renamed** `dsh-memory-local` → `dsh-turn-recycle` (`@opsingularity/dsh-turn-recycle`). Repo, package name, plugin id, web-client module id, `/api/dsh-turn-recycle/*` routes, and the `~/.dsh/dsh-turn-recycle/` state dir all follow the new name.
 - **reframed around the delete feature.** README/description/keywords now lead with restorable single-turn delete; the memory index is documented as a small add-on. The code is unchanged apart from the identifiers above.
