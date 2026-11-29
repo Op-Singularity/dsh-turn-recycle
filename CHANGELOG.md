@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.0
+- **renamed** `dsh-memory-local` → `dsh-turn-recycle` (`@opsingularity/dsh-turn-recycle`). Repo, package name, plugin id, web-client module id, `/api/dsh-turn-recycle/*` routes, and the `~/.dsh/dsh-turn-recycle/` state dir all follow the new name.
+- **reframed around the delete feature.** README/description/keywords now lead with restorable single-turn delete; the memory index is documented as a small add-on. The code is unchanged apart from the identifiers above.
+- npm package name is now `@opsingularity/dsh-turn-recycle`; `dsh plugin add @opsingularity/dsh-turn-recycle`, or `github:Op-Singularity/dsh-turn-recycle#main`.
+- marketplace category is `session` (was `memory`).
+
 ## 2.1.0
 - **removed** `session_delete` (irreversible). Deleting is now restorable-only: turn → `.session-recycle/`, restore with `recycle_restore`.
 - `package.json` `files` now ships `tools/` and `CHANGELOG.md`, so the offline helpers exist after install.

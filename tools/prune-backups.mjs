@@ -49,7 +49,7 @@ for (const ws of fs.readdirSync(root, { withFileTypes: true })) {
   }
 }
 if (!manifest.sessions.length) { console.log('没有可清理的 .bak-* 备份。'); process.exit(0); }
-const logDir = path.join(dshHome, 'dsh-memory-local');
+const logDir = path.join(dshHome, 'dsh-turn-recycle');
 fs.mkdirSync(logDir, { recursive: true });
 const logFile = path.join(logDir, 'backup-prune-' + Date.now() + '.json');
 fs.writeFileSync(logFile, JSON.stringify(manifest, null, 2), 'utf8');

@@ -7,7 +7,7 @@ This plugin reads and rewrites DeepSeek Harness session archives on your own mac
 - `<workspace>/MEMORY.md` and `<workspace>/MEMORY-details.md` (your own notes; injected into the session).
 - `~/.dsh/sessions/**/session.v4.jsonl.zstd` — the Host's session archives, read-only for listing/search, and rewritten only for a delete you requested.
 - `<workspace>/.session-edits.json` (the pending queue) and `<workspace>/.session-recycle/*.json` (the recycle bin).
-- `~/.dsh/dsh-memory-local/*` — a small per-session workspace index and this plugin's diagnostics log.
+- `~/.dsh/dsh-turn-recycle/*` — a small per-session workspace index and this plugin's diagnostics log.
 
 ## What it writes
 
@@ -29,4 +29,4 @@ DSH is a Developer Preview and the archive format is reverse-engineered for `ses
 
 ## Reporting
 
-Open an issue with: what you ran, the plugin version, and the relevant lines from `~/.dsh/dsh-memory-local/*.json` (they contain session ids and turn numbers — scrub anything you consider private).
+Open an issue with: what you ran, the plugin version, and the relevant lines from `~/.dsh/dsh-turn-recycle/*.json` (they contain session ids and turn numbers — scrub anything you consider private).

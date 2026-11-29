@@ -1,7 +1,7 @@
 {
-  "name": "@opsingularity/dsh-memory-local",
-  "version": "2.1.0",
-  "description": "Cross-conversation memory and restorable single-turn delete for DeepSeek Harness: injects a workspace MEMORY.md, searches local session archives, and keeps deleted turns in a recycle bin. No service, no API key, no cloud.",
+  "name": "@opsingularity/dsh-turn-recycle",
+  "version": "2.2.0",
+  "description": "Restorable single-turn delete for DeepSeek Harness sessions: send one Q&A turn to a recycle bin, restore it at its original turn, and rewrite the archive only when you opt in. Also injects a light workspace memory index. No service, no API key, no cloud.",
   "author": "Op-Singularity",
   "license": "MIT",
   "publishConfig": {
@@ -36,11 +36,13 @@
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
+    "session",
+    "delete",
+    "recycle-bin",
+    "conversation",
+    "session-management",
     "memory",
-    "cross-session",
-    "context",
-    "session-archive",
-    "session-management"
+    "context"
   ],
   "dsh": {
     "engines": {
@@ -56,10 +58,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Op-Singularity/dsh-memory-local.git"
+    "url": "https://github.com/Op-Singularity/dsh-turn-recycle.git"
   },
-  "homepage": "https://github.com/Op-Singularity/dsh-memory-local#readme",
+  "homepage": "https://github.com/Op-Singularity/dsh-turn-recycle#readme",
   "bugs": {
-    "url": "https://github.com/Op-Singularity/dsh-memory-local/issues"
+    "url": "https://github.com/Op-Singularity/dsh-turn-recycle/issues"
   }
 }

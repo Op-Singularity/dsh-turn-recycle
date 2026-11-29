@@ -1,78 +1,32 @@
-# dsh-memory-local
+# dsh-turn-recycle
 
-[![CI](https://github.com/Op-Singularity/dsh-memory-local/actions/workflows/ci.yml/badge.svg)](https://github.com/Op-Singularity/dsh-memory-local/actions/workflows/ci.yml)
+[![CI](https://github.com/Op-Singularity/dsh-turn-recycle/actions/workflows/ci.yml/badge.svg)](https://github.com/Op-Singularity/dsh-turn-recycle/actions/workflows/ci.yml)
 
-Cross-conversation memory for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Every new session starts already knowing what the last one settled — and the history is searchable, not dumped. It also adds a Qwen-style 🗑 next to the copy button: a single Q&A turn moves to a restorable recycle bin.
+**Delete a single Q&A turn from a DeepSeek Harness conversation — and get it back if you change your mind.**
 
-No service. No API key. No cloud. Plain JS inside the harness process (so it is not affected by Windows Smart App Control, which blocks unsigned helper binaries).
+A `🗑` appears next to the native copy button on every reply. Delete one turn, or that turn and everything after it: it leaves the view immediately and is recorded in a workspace recycle bin. `♻` restores it at its original Host turn. The archive is never rewritten while DSH has the session open; physical rewrite is opt-in, always backed up, and verified against the Host's own invariants before the swap.
+
+No service. No API key. No cloud. Plain JS inside the harness process (so Windows Smart App Control, which blocks unsigned helper binaries, is not an issue).
+
+It also ships a small cross-conversation memory index — a `MEMORY.md` injected once per session, plus on-demand search over past sessions — for about 400 tokens per session. That half is described under [Also included: memory](#also-included-memory).
 
 ## What it does
 
 | | |
 |---|---|
-| Auto-inject | At the first step of every session, injects `MEMORY.md` from the workspace (once per session, and again only if the file changed). Capped at 3000 chars. |
-| `memory_read` | Read `MEMORY.md` (hot index) or `MEMORY-details.md` (long-form notes). |
-| `memory_append` | Append a timestamped line to either file. |
-| `session_list` | List past sessions (id, last activity, size, title) — new first. |
-| `session_search` | Full-text search across all past sessions, max 5 hits with snippets. |
-| `session_read` | Read the last N turns of one session (skips hidden turns). |
-| `session_turns` | List a session's Q&A turns: index, time, first line of the user message and of the reply, hidden flag. |
-| `session_show` | Expand specific turns (`3` / `2,5` / `4-7`), 600 chars each. |
-| `session_hide` | Non-destructively hide turns — affects only this plugin's views; the archive is untouched. |
-| `session_recycle` | Move turns into the restorable recycle bin (hide + queue; physical rewrite is opt-in). |
+| 🗑 in-chat delete | A button in the message's own action row, right after the native copy button. Deletes one Q&A turn (or, with the dialog checkbox, that turn and every later turn). |
+| ♻ recycle bin | Bottom-right panel listing deleted turns for the current session; restore puts the turn back at its original Host turn. |
+| `session_recycle` | Same delete from the agent side: `{ turns: "7" }` or `{ from: "7" }` for a truncate. Hide + queue by default. |
 | `recycle_list` / `recycle_restore` | List the recycle bin and restore a record at its original position. |
-| `session_pending` / `session_apply_pending` | Inspect the pending queue; apply it explicitly to a closed, idle session. | |
+| `session_pending` / `session_apply_pending` | Inspect the queue; apply it explicitly to a closed, idle session. |
+| `session_hide` | Non-destructive hide — affects only this plugin's views; the archive is untouched. |
+| Auto-inject | At the first step of every session, injects `MEMORY.md` from the workspace (once per session, and again only if the file changed). Capped at 3000 chars. |
+| `memory_read` / `memory_append` | Read `MEMORY.md` (hot index) or `MEMORY-details.md` (long-form notes); append a timestamped line to either. |
+| `session_list` / `session_search` / `session_read` / `session_turns` / `session_show` | Search and read past sessions on request (hidden turns skipped), with hard caps. |
 
-## Why it saves tokens
+## In-chat delete (Web UI)
 
-- The injected file is a **hot index**, not an archive: keep `MEMORY.md` around 1 KB (~400 tokens) and move detail into `MEMORY-details.md`, which is only read on demand.
-- Session history is read from the harness's own archive (`~/.dsh/sessions/**/session.v4.jsonl.zstd`) **on request**, with hard caps: 8 rows / 5 hits / 20 turns, snippets truncated.
-- Only `user` / `assistant` turns are returned; tool output and system prompts (≈95% of a stored session) are dropped.
-
-A naively written memory plugin injects everything every turn. This one pays ~400 tokens per session and nothing else until you ask.
-
-## Install
-
-> **Do not install the npm name `dsh-memory-local`.** npm has an unrelated package
-> by that name (maintainer `lishuangxi`). This project publishes as
-> `@opsingularity/dsh-memory-local`.
-
-```bash
-# npm (once published)
-dsh plugin --profile desktop add @opsingularity/dsh-memory-local
-
-# or directly from GitHub
-dsh plugin --profile desktop add github:Op-Singularity/dsh-memory-local#main
-```
-
-For a reproducible Git install, pin the commit instead of `#main`:
-`github:Op-Singularity/dsh-memory-local#<commit-sha>`.
-
-The DSH **Add plugin** dialog also accepts a GitHub URL, a tarball URL, or an absolute
-local path. After adding, restart DSH. The 13 agent tools appear as `memory_read`,
-`memory_append`, `session_*`, `recycle_*`, and the in-chat 🗑 / ♻ buttons appear in
-the web UI.
-
-## Usage
-
-Create `MEMORY.md` in the workspace root — that file is what gets injected. Typically:
-
-```markdown
-# MEMORY.md — hot index
-## Environment
-- ...
-## Active projects
-- ...
-## Todo
-- ...
-> Details live in MEMORY-details.md
-```
-
-Then just talk. Say "remember: ..." and the agent calls `memory_append`; say "what did we decide last time?" and it calls `session_search`.
-
-## In-chat delete (Web UI, Qwen-style)
-
-The plugin appends a `🗑` button **into the message's own action row, immediately after the native copy button**.
+The plugin appends the `🗑` button **into the message's own action row, immediately after the native copy button**.
 
 It does **not** guess by message text. DSH already renders, on every flow item, `data-chat-turn` (the Host's own turn number), and `data-conversation-session` on the conversation root. The button reads those two attributes:
 
@@ -128,6 +82,58 @@ Rewriting keeps the original file untouched until a strict re-decode of the temp
 
 What deletion cannot remove: copies of the text that later events already captured — `agent/inbox/spliced` context snapshots, `compaction/summary` condensations, and quotes inside later user messages. The turn itself is gone; the echoes stay.
 
+## Also included: memory
+
+The memory half is deliberately small: one file in, one file out.
+
+- **Auto-inject** — at the first step of every session, `MEMORY.md` from the workspace is injected once (and again only if the file changed; capped at 3000 chars).
+- **`memory_read` / `memory_append`** — read the hot index or the long-form `MEMORY-details.md`; append a timestamped line.
+- **`session_list` / `session_search` / `session_read` / `session_turns` / `session_show`** — search and read past sessions on request, with hard caps.
+
+Create `MEMORY.md` in the workspace root — that file is what gets injected. Typically:
+
+```markdown
+# MEMORY.md — hot index
+## Environment
+- ...
+## Active projects
+- ...
+## Todo
+- ...
+> Details live in MEMORY-details.md
+```
+
+Then just talk. Say "remember: ..." and the agent calls `memory_append`; say "what did we decide last time?" and it calls `session_search`.
+
+Why it stays cheap:
+
+- The injected file is a **hot index**, not an archive: keep `MEMORY.md` around 1 KB (~400 tokens) and move detail into `MEMORY-details.md`, which is only read on demand.
+- Session history is read from the harness's own archive (`~/.dsh/sessions/**/session.v4.jsonl.zstd`) **on request**, with hard caps: 8 rows / 5 hits / 20 turns, snippets truncated.
+- Only `user` / `assistant` turns are returned; tool output and system prompts (≈95% of a stored session) are dropped.
+
+A naively written memory plugin injects everything every turn. This one pays ~400 tokens per session and nothing else until you ask.
+
+## Install
+
+```bash
+# npm
+dsh plugin --profile desktop add @opsingularity/dsh-turn-recycle
+
+# or directly from GitHub
+dsh plugin --profile desktop add github:Op-Singularity/dsh-turn-recycle#main
+```
+
+For a reproducible Git install, pin the commit instead of `#main`:
+`github:Op-Singularity/dsh-turn-recycle#<commit-sha>`.
+
+The DSH **Add plugin** dialog also accepts a GitHub URL, a tarball URL, or an absolute
+local path. After adding, restart DSH. The 13 agent tools appear as `session_*`,
+`recycle_*`, and `memory_*`, and the in-chat 🗑 / ♻ buttons appear in the web UI.
+
+> This plugin was previously published as `dsh-memory-local`. The GitHub repository was
+> renamed and redirects; the old npm package has been unpublished. Use
+> `dsh-turn-recycle` from now on.
+
 ## Compatibility
 
 - Tested against **DeepSeek Harness 0.2.1-rc.5**, `session.v4` archives.
@@ -148,7 +154,7 @@ What deletion cannot remove: copies of the text that later events already captur
 - The archive reader decodes **multi-frame zstd** with the host's structural frame scanner (not a magic-byte split); the first frame must be exactly the header, every frame must end on a record, and `seq` / `turn` must be contiguous.
 - `session_search` reads sessions newest-first and stops at the hit cap, but it must decompress each scanned session — a large history costs a second or two.
 - Injection is per session id, keyed on `size:mtimeMs`, so editing `MEMORY.md` mid-session re-injects once.
-- **`/api/dsh-memory-local/current` is retired** (HTTP 410). The v2 client does not call it; it reads `data-conversation-session` / `data-chat-turn` from the Host's DOM. Do not use an empty `/current` as a diagnostic for "no current session".
+- **`/api/dsh-turn-recycle/current` is retired** (HTTP 410). The v2 client does not call it; it reads `data-conversation-session` / `data-chat-turn` from the Host's DOM. Do not use an empty `/current` as a diagnostic for "no current session".
 - `tools/apply-pending.mjs` refuses to run while `DeepSeek Harness.exe` is running; quit DSH first. `tools/prune-backups.mjs` keeps the newest two backups plus the largest one per session and is dry-run by default (`--apply` to delete).
 
 ## License

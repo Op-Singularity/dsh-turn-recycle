@@ -1,5 +1,5 @@
-// dsh-memory-local v2.1.0
-// 跨会话记忆 + 会话逐轮管理。
+// dsh-turn-recycle v2.2.0
+// 单轮可还原删除 + 跨会话记忆。
 //
 // 设计前提（对着 DSH 0.2.1-rc.5 宿主源码核过）：
 // 1. 轮次身份 = turn/start 事件里的 data.turn（宿主自己的轮号），网页端用 data-chat-turn。
@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 
-const PLUGIN = 'dsh-memory-local';
+const PLUGIN = 'dsh-turn-recycle';
 const DEFAULT_FILE = 'MEMORY.md';
 const DETAILS_FILE = 'MEMORY-details.md';
 const EDITS_FILE = '.session-edits.json';
@@ -240,7 +240,7 @@ function clearPendingFor(workspace, sessionId) {
 }
 
 // ---------- cwd 索引（供路由按 sessionId 反查工作区） ----------
-function cwdIndexPath() { return path.join(dshHome(), 'dsh-memory-local', 'cwd-index.json'); }
+function cwdIndexPath() { return path.join(dshHome(), 'dsh-turn-recycle', 'cwd-index.json'); }
 function loadCwdIndex() { try { return JSON.parse(readFileSync(cwdIndexPath(), 'utf8')); } catch { return {}; } }
 function rememberCwd(sid, cwd) {
   if (!sid || !cwd) return;
@@ -1165,7 +1165,7 @@ export function apply(ctx) {
       return out;
     };
     try {
-      w.register({ kind: 'exact', path: '/api/dsh-memory-local/host-diag', handler: async (req, res) => {
+      w.register({ kind: 'exact', path: '/api/dsh-turn-recycle/host-diag', handler: async (req, res) => {
         const sid = q(req, 'session');
         if (!sid) return send(res, 400, { ok: false, error: 'need session' });
         const out = await diag(sid);
@@ -1193,7 +1193,7 @@ export function apply(ctx) {
     const reg = (r) => { try { w.register(r); } catch {} };
     const logEdit = (obj) => {
       try {
-        const d = path.join(dshHome(), 'dsh-memory-local');
+        const d = path.join(dshHome(), 'dsh-turn-recycle');
         mkdirSync(d, { recursive: true });
         const f = path.join(d, 'recycle-log.jsonl');
         appendFileSync(f, JSON.stringify(Object.assign({ at: new Date().toISOString() }, obj)).slice(0, 4000) + '\n', 'utf8');
@@ -1202,20 +1202,20 @@ export function apply(ctx) {
       } catch {}
     };
 
-    reg({ kind: 'exact', path: '/api/dsh-memory-local/sessions', handler: async (req, res) => {
+    reg({ kind: 'exact', path: '/api/dsh-turn-recycle/sessions', handler: async (req, res) => {
       const idx = loadCwdIndex();
       send(res, 200, { ok: true, sessions: listSessionDirs({ topLevel: true }).map((s) => ({ id: s.id, short: s.id.replace('session-', '').slice(0, 8), mtime: s.mtime, size: s.size, cwd: idx[s.id] || null })) });
     } });
 
     // 当前会话的隐藏轮号：客户端按 data-chat-turn 直接隐藏
-    reg({ kind: 'exact', path: '/api/dsh-memory-local/hidden', handler: async (req, res) => {
+    reg({ kind: 'exact', path: '/api/dsh-turn-recycle/hidden', handler: async (req, res) => {
       const s = findS(q(req, 'session'));
       if (!s) return send(res, 404, { ok: false, error: 'no such session' });
       const cwd = sessionWorkspace(s);
       send(res, 200, { ok: true, session: s.id, hidden: cwd ? [...hiddenSetIn(cwd, s.id)] : [] });
     } });
 
-    reg({ kind: 'exact', path: '/api/dsh-memory-local/turns', handler: async (req, res) => {
+    reg({ kind: 'exact', path: '/api/dsh-turn-recycle/turns', handler: async (req, res) => {
       const s = findS(q(req, 'session'));
       if (!s) return send(res, 404, { ok: false, error: 'no such session' });
       const cwd = sessionWorkspace(s);
@@ -1225,7 +1225,7 @@ export function apply(ctx) {
       send(res, 200, { ok: true, cwd: cwd || null, hidden: [...hid], turns: turns.map((t) => ({ n: t.n, time: t.time, user: t.user.slice(0, 100), assistant: t.assistant.slice(0, 100) })) });
     } });
 
-    reg({ kind: 'exact', path: '/api/dsh-memory-local/recycle', handler: async (req, res) => {
+    reg({ kind: 'exact', path: '/api/dsh-turn-recycle/recycle', handler: async (req, res) => {
       if (req.method !== 'POST') return send(res, 405, { ok: false });
       const b = await readBody(req);
       const s = findS(b.session);
@@ -1244,14 +1244,14 @@ export function apply(ctx) {
       send(res, r.ok ? 200 : 400, r);
     } });
 
-    reg({ kind: 'exact', path: '/api/dsh-memory-local/recycle-list', handler: async (req, res) => {
+    reg({ kind: 'exact', path: '/api/dsh-turn-recycle/recycle-list', handler: async (req, res) => {
       const s = findS(q(req, 'session'));
       const cwd = s ? (sessionWorkspace(s)) : null;
       const items = cwd ? listRecycle(cwd).filter((r) => !s || r.sessionId === s.id).map((r) => ({ id: r.id, at: r.recycledAt, turns: r.turns.map((t) => t.n), user: String((r.turns[0] && r.turns[0].user) || '').slice(0, 80) })) : [];
       send(res, 200, { ok: true, items });
     } });
 
-    reg({ kind: 'exact', path: '/api/dsh-memory-local/recycle-restore', handler: async (req, res) => {
+    reg({ kind: 'exact', path: '/api/dsh-turn-recycle/recycle-restore', handler: async (req, res) => {
       if (req.method !== 'POST') return send(res, 405, { ok: false });
       const b = await readBody(req);
       const s = findS(b.session);
@@ -1267,7 +1267,7 @@ export function apply(ctx) {
 
     // /current 在 v2 已废弃：网页端不再靠它，服务器也无法知道 UI 当前显示哪个会话。
     // 用 410 + 说明，避免下一个维护者把它当“当前会话探针”（v2.0.0 曾因此误导诊断）。
-    reg({ kind: 'exact', path: '/api/dsh-memory-local/current', handler: async (req, res) => {
+    reg({ kind: 'exact', path: '/api/dsh-turn-recycle/current', handler: async (req, res) => {
       send(res, 410, {
         ok: false,
         deprecated: true,
@@ -1279,8 +1279,8 @@ export function apply(ctx) {
     } });
 
     // 客户端自诊断：浏览器侧把“看到了什么”发回来，排查“按钮不出现”这类问题
-    reg({ kind: 'exact', path: '/api/dsh-memory-local/diag', handler: async (req, res) => {
-      const dir = path.join(dshHome(), 'dsh-memory-local');
+    reg({ kind: 'exact', path: '/api/dsh-turn-recycle/diag', handler: async (req, res) => {
+      const dir = path.join(dshHome(), 'dsh-turn-recycle');
       const f = path.join(dir, 'client-diag.jsonl');
       if (req.method === 'GET') {
         let entries = [];

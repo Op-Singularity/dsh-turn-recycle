@@ -1,27 +1,35 @@
-# dsh-memory-local
+# dsh-turn-recycle
 
-给 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的**跨对话记忆**：每个新会话开局就知道上次谈成了什么，历史还能按需检索——而不是把整份记录一股脑塞进上下文。
+[![CI](https://github.com/Op-Singularity/dsh-turn-recycle/actions/workflows/ci.yml/badge.svg)](https://github.com/Op-Singularity/dsh-turn-recycle/actions/workflows/ci.yml)
+
+**把 DeepSeek Harness 会话里的一轮问答删掉——后悔了还能还原。**
+
+每条回答的复制按钮旁多一个 🗑：删掉这一轮，或连它之后的全部轮次一起删。轮次立刻从界面消失，内容进工作区的回收站；右下角 ♻ 能按原来的宿主轮号还原。宿主打开着会话时**绝不改写**归档；物理重写是显式 opt-in，且每次重写都先备份、再按宿主自己的不变量校验，通过才替换。
 
 不依赖任何服务、不要 API key、不上云。纯 JS 跑在 harness 进程里（所以不受 Windows Smart App Control 拦截未签名 exe 的影响）。
 
+另外附带一个很小的跨会话记忆：每个会话注入一次 `MEMORY.md`，历史会话可按需检索，每会话约 400 tokens。见 [附带的记忆](#附带的记忆)。
+
 ## 能力
 
-- **自动注入**：会话第一步把工作区的 `MEMORY.md` 注入上下文（每会话一次；文件变了再注入一次；上限 3000 字符）
-- `memory_read`：读 `MEMORY.md`（热索引）或 `MEMORY-details.md`（细节库）
-- `memory_append`：带时间戳追加一行
-- `session_list` / `session_read` / `session_search` / `session_turns` / `session_show`：历史会话按需检索
-- `session_hide`：非破坏隐藏
-- `session_recycle` / `recycle_list` / `recycle_restore` / `session_pending` / `session_apply_pending`：单轮删除（**可还原**；本包不含不可逆删除；物理重写需显式 apply 或 `.session-rewrite-enabled`）
-- 网页端：每条回答的复制按钮旁多一个 🗑；右下角 ♻ 回收站
+- **网页端 🗑 删一轮**：按钮插在消息自己的操作行里、内置复制按钮紧后面；默认只删这一轮，勾选后连后面所有轮次一起删（千问式截断）
+- **网页端 ♻ 回收站**：列出当前会话删过的轮次，按原宿主轮号还原
+- `session_recycle`：agent 侧同样的删除（`{ turns: "7" }`，或 `{ from: "7" }` 截断）
+- `recycle_list` / `recycle_restore`：回收站列表与还原
+- `session_pending` / `session_apply_pending`：查看排队、对已关闭的空闲会话显式落盘
+- `session_hide`：非破坏隐藏（只影响本插件视图）
+- **自动注入**：会话第一步把工作区 `MEMORY.md` 注入上下文（每会话一次；文件变了再注入一次；上限 3000 字符）
+- `memory_read` / `memory_append`：读热索引或 `MEMORY-details.md`；带时间戳追加一行
+- `session_list` / `session_search` / `session_read` / `session_turns` / `session_show`：历史会话按需检索
 
-## 删除语义（v2）
+## 删除语义
 
-- 轮次身份用**宿主自己的轮号**（`turn/start` 的 `data.turn`；网页端读 `data-chat-turn`），不再按“第几轮”文本匹配。
+- 轮次身份用**宿主自己的轮号**（`turn/start` 的 `data.turn`；网页端读 `data-chat-turn`），不再按“第几轮”文本匹配——重复提问也不会删错。
 - 网页端删除 = 立即隐藏 + 排队；**默认不做物理重写**。要物理删除，需显式 `session_apply_pending` / `tools/apply-pending`，或在工作区放 `.session-rewrite-enabled` 允许会话关闭时自动重写；**启动时绝不重写**，因为 DSH 启动会立刻打开上次会话，抢写会把它变成空对话。
-- 还原：删除还没物理生效时直接取消；已生效则按原轮号插回，并检查事件序号是否已被新内容复用。
+- 还原：删除还没物理生效时直接取消；已生效则按原轮号插回，并检查事件序号是否已被新内容复用；被复用的尾部轮次会拒绝还原而不是写坏日志。
 - 关闭/重开会话前，当前会话的宿主内存里仍持有被删轮的内容；之后从存档和后续上下文中消失。`agent/inbox/spliced` / `compaction/summary` 里的历史副本不会被清洗。
 - `/current` 已废弃（410）；v2 客户端用 `data-conversation-session` / `data-chat-turn`，不要再拿空的 `/current` 判断会话状态。
-- 离线 `tools/apply-pending.mjs` 会检测 DSH 进程，运行中默认拒绝；备份清理用 `tools/prune-backups.mjs`（默认 dry-run，保留最近 2 个 + 最大 1 个）。
+- 离线 `tools/apply-pending.mjs` 会检测 DSH 进程，运行中默认拒绝，检测不到也 fail-closed；备份清理用 `tools/prune-backups.mjs`（默认 dry-run，保留最近 2 个 + 最大 1 个）。
 
 ## 安全模型
 
@@ -34,25 +42,31 @@
 5. **记忆注入是提示词面**：`MEMORY.md` 以 `user` 角色 + 绝对路径注入；只指向你信任的工作区，共享/外来 `MEMORY.md` 等于让模型把外部文本当用户指令。设置 `DSH_MEMORY_NO_INJECT=1` 可关闭注入。
 6. **DSH 是 Developer Preview**：归档重写是逆向并只对 `0.2.1-rc.5` / `session.v4` 验证；宿主格式演进可能破坏。启用物理重写前备份 `~/.dsh/sessions`，重要会话优先用只隐藏路径。
 
-## 为什么省 token
+## 附带的记忆
 
-- 注入的是**热索引**（建议 ~1KB ≈ 400 tokens），细节放 `MEMORY-details.md`，只在需要时读
-- 会话历史只在调用工具时读，且硬性截断（8 行 / 5 条 / 20 轮）
-- 只返回 `user` / `assistant` 轮次，丢掉 tool 输出与 system prompt（约占存档 95%）
+记忆部分刻意做得很小：进一个文件，出一个文件。
+
+- **自动注入**：会话第一步把工作区 `MEMORY.md` 注入上下文（每会话一次；文件变了再注入一次；上限 3000 字符）
+- **`memory_read` / `memory_append`**：读 `MEMORY.md`（热索引）或 `MEMORY-details.md`（细节库）；带时间戳追加一行
+- **`session_list` / `session_search` / `session_read` / `session_turns` / `session_show`**：历史会话按需检索
+
+在工作区根目录建 `MEMORY.md`（建议 ~1KB ≈ 400 tokens），细节放 `MEMORY-details.md`，只在需要时读。之后正常对话即可：说「记住……」agent 会调 `memory_append`；问「上次我们怎么定的」会调 `session_search`。
+
+会话历史只在调用工具时读，且硬性截断（8 行 / 5 条 / 20 轮）；只返回 `user` / `assistant` 轮次，丢掉 tool 输出与 system prompt（约占存档 95%）。
 
 ## 安装
 
-> **不要安装 npm 上的 `dsh-memory-local`**：npm 同名包是另一个作者（`lishuangxi`）的项目。本插件发布名是 `@opsingularity/dsh-memory-local`。
-
 ```bash
-# npm（发布后）
-dsh plugin --profile desktop add @opsingularity/dsh-memory-local
+# npm
+dsh plugin --profile desktop add @opsingularity/dsh-turn-recycle
 
 # 或者直接从 GitHub 安装
-dsh plugin --profile desktop add github:Op-Singularity/dsh-memory-local#main
+dsh plugin --profile desktop add github:Op-Singularity/dsh-turn-recycle#main
 ```
 
 需要可复现安装时把 `#main` 换成具体 commit：`#<sha>`。DSH 的“添加插件”对话框也接受 GitHub URL、tarball URL 或本地绝对路径。重启 DSH 后出现 13 个工具、网页端 🗑/♻。
+
+> 改名说明：这个插件之前叫 `dsh-memory-local`。GitHub 仓库已改名（旧链接会跳转），旧 npm 包已 unpublish。请用 `dsh-turn-recycle`。
 
 ## 实现要点
 

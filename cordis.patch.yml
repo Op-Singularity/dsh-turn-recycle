@@ -1,9 +1,9 @@
-# @opsingularity/dsh-memory-local — mounts the plugin on the host plane.
-# Installed by `dsh plugin --profile <name> add @opsingularity/dsh-memory-local`
+# @opsingularity/dsh-turn-recycle — mounts the plugin on the host plane.
+# Installed by `dsh plugin --profile <name> add @opsingularity/dsh-turn-recycle`
 # (or the GitHub spec in README.md).
 # To turn it off without uninstalling, add to the profile's own cordis.patch.yml:
-#   - id: dsh-memory-local
+#   - id: dsh-turn-recycle
 #     disabled: true
 - insert:
-    - id: dsh-memory-local
-      name: "@opsingularity/dsh-memory-local"
+    - id: dsh-turn-recycle
+      name: "@opsingularity/dsh-turn-recycle"
