@@ -175,9 +175,12 @@ The package name, plugin id, HTTP routes and state directory all changed:
 - If the running Host is outside the range, installation/profile startup **do not load
   the plugin**: the profile still opens, the plugin's row is disabled and a warning goes
   to stderr. The visible symptom is missing 🗑/♻ and tools, not a crash. An exact
-  `package@version` exemption overrides this (`dsh plugin allow-version
-  <pkg@version> --dsh-version <exact> --accept-risk`) — don't use it unless you accept
-  the archive-format risk.
+  `package@version` exemption overrides this:
+  `dsh plugin --profile <profile> allow-version <pkg@version> --dsh-version <exact> --accept-risk`
+  (revoke with `revoke-version <pkg@version> --dsh-version <exact>`). Don't use it unless
+  you accept the archive-format risk. These subcommands are not listed by
+  `dsh plugin --help` (that forwards to pnpm); they were verified against the 0.2.2-rc.5
+  CLI, where `version-exemptions` returns the profile's grants as JSON.
 - Self-check: compare `dsh --version` with the range above, and run
   `dsh plugin --profile desktop version-exemptions` to see exemptions and warnings.
 - The Host is a Developer Preview. The reader is strict: an unknown or changed format
@@ -229,6 +232,16 @@ The package name, plugin id, HTTP routes and state directory all changed:
   error in `.session-edits.error.json` — when that widening cannot be proven lossless
   (the stored list is not an in-order subsequence of the current span) or when the
   protected system head would be removed. Hide-only delete and restore still work then.
+- **What a refused rewrite looks like to you.** By default 🗑 only hides the turn and
+  queues the work, so "nothing happened to the file yet" is normal. A refusal appears
+  only when an apply / auto-rewrite actually runs: the turn stays hidden in this plugin's
+  view, the archive is left untouched (so the Host still has the turn and may show it
+  again after a restart), the operation stays queued, and the reason is in
+  `<workspace>/.session-edits.error.json`. 2.2.3 added two refuse-before-swap rules
+  (a `tool/result` replacement must shadow exactly one node and change only
+  `message.content`; a compaction's stored `shadowedSeqs` must be an in-order subsequence
+  of the current span). If you hit one, open an issue with the plugin version, Host
+  version, and that error text — not the transcript.
 - **`/api/dsh-turn-recycle/current` is retired** (HTTP 410). The v2 client does not call it; it reads `data-conversation-session` / `data-chat-turn` from the Host's DOM. Do not use an empty `/current` as a diagnostic for "no current session".
 - `tools/apply-pending.mjs` refuses to run while `DeepSeek Harness.exe` is running; quit DSH first. `tools/prune-backups.mjs` keeps the newest two backups plus the largest one per session and is dry-run by default (`--apply` to delete).
 
