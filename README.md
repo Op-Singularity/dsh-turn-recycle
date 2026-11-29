@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Op-Singularity/dsh-memory-local/actions/workflows/ci.yml/badge.svg)](https://github.com/Op-Singularity/dsh-memory-local/actions/workflows/ci.yml)
 
-Cross-conversation memory for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Every new session starts already knowing what the last one settled — and the history is searchable, not dumped.
+Cross-conversation memory for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Every new session starts already knowing what the last one settled — and the history is searchable, not dumped. It also adds a Qwen-style 🗑 next to the copy button: a single Q&A turn moves to a restorable recycle bin.
 
 No service. No API key. No cloud. Plain JS inside the harness process (so it is not affected by Windows Smart App Control, which blocks unsigned helper binaries).
 
