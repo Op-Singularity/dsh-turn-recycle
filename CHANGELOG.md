@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.2
+- **tests now ship in the npm package** (`files` includes `test/`), so `npm test` works from an installed copy, not only from a git checkout.
+- the client selector-contract test no longer greps the source for the `setInterval(...)` line; it injects a fake timer, runs `apply()`, and asserts the observed behaviour — a ≥5s fallback that skips hidden tabs and scans when visible. Reformatting `client.js` no longer fails the test.
+- `lib/client.js` `__test` export carries a comment marking it as the contract test's entry point, so it is not mistaken for dead code and deleted.
+- README/README.zh: recorded the real-archive run (2026-11-29, Host `0.2.1-rc.5`, a local 94-turn archive with 40 `compaction/*` events passed `npm run test:real`, read-only).
+- the deprecated `@opsingularity/dsh-memory-local` message now says the package is retired but stays published (no unpublish planned) instead of promising removal.
+
 ## 2.2.1
 - **version guard actually works now.** The DSH range moved from the ignored `dsh.engines.dsh` to top-level `engines.dsh` (`>=0.2.1-rc.5 <0.3.0-0`), which the Host reads at install and profile startup (it compares with `includePrerelease`). Previously the manifest declared no constraint the Host could see, so a mismatched Host was accepted silently.
 - `engines.dsh` now has an upper bound: the archive format is undocumented, so 0.3.x is refused rather than risking a rewrite against a changed format. `<0.3.0-0` also rejects 0.3.0 prereleases.

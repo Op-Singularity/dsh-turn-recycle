@@ -10,10 +10,34 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
 
-function loadClient() {
+function loadClient(overrides = {}) {
   let mod;
+  const fakeEl = () => ({
+    style: {}, hidden: false, title: '', textContent: '', className: '', onclick: null,
+    setAttribute() {}, removeAttribute() {}, appendChild() {}, remove() {}, addEventListener() {},
+    insertAdjacentElement() {},
+  });
+  const document = Object.assign({
+    hidden: false,
+    title: 'test',
+    head: { appendChild() {} },
+    body: { appendChild() {} },
+    querySelectorAll: () => [],
+    querySelector: () => null,
+    createElement: fakeEl,
+    addEventListener() {},
+    removeEventListener() {},
+  }, overrides.document || {});
   const sandbox = {
-    document: { hidden: false },
+    document,
+    location: { href: 'http://localhost/' },
+    fetch: () => Promise.resolve({ json: () => Promise.resolve({ ok: false }) }),
+    getComputedStyle: () => ({}),
+    MutationObserver: class { constructor(cb) { this.cb = cb; } observe() {} disconnect() {} },
+    setInterval: overrides.setInterval || (() => 1),
+    clearInterval: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
     window: {
       __ModuleLoader__: {
         load(entry) {
@@ -79,11 +103,27 @@ test('turn/root lookup uses closest() on the Host attributes, not message text',
   assert.equal(rootOf(null), null);
 });
 
-test('the periodic scan is a slow fallback and pauses while the tab is hidden', () => {
-  // Contract, not implementation detail: MutationObserver does the reactive work, so
-  // the timer must not run every couple of seconds, and must skip hidden tabs.
-  assert.match(source, /setInterval\(\(\) => \{ if \(!document\.hidden\) scan\(\); \}, (\d+)\)/);
-  const ms = Number(source.match(/setInterval\(\(\) => \{ if \(!document\.hidden\) scan\(\); \}, (\d+)\)/)[1]);
-  assert.ok(ms >= 5000, 'fallback interval should be at least 5s, got ' + ms);
-  assert.match(source, /visibilitychange/);
+test('the periodic scan is a slow fallback and pauses while the tab is hidden', async () => {
+  // Behaviour, not source text: run apply() with a fake timer, then invoke the
+  // recorded callback. The scan itself is observed through document.querySelectorAll.
+  let interval = null;
+  let polls = 0;
+  const document = {
+    querySelectorAll: () => { polls += 1; return []; },
+  };
+  const mod = loadClient({ document, setInterval: (fn, ms) => { interval = { fn, ms }; return 42; } });
+  mod.apply({ effect: (fn) => fn() });
+
+  assert.ok(interval, 'apply() registers a fallback timer');
+  assert.ok(interval.ms >= 5000, 'fallback interval should be at least 5s, got ' + interval.ms);
+
+  const before = polls;
+  document.hidden = true;
+  interval.fn();
+  assert.equal(polls, before, 'hidden tab must not scan');
+
+  document.hidden = false;
+  interval.fn();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(polls > before, 'visible tab scans on the fallback tick');
 });

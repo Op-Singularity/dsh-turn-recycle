@@ -94,7 +94,8 @@ dsh plugin --profile desktop add github:Op-Singularity/dsh-turn-recycle#main
 - 重写硬约束：**第一帧只能正好一行 header**；每帧必须落在 JSONL 记录边界。content size / 单段帧格式不是硬要求（宿主扫描器接受）。
 - 消息在事件流里：`user/message`（`data` 即消息）、`assistant/message`（`data.message`）、`session/title`（列表用）。
 - 测试：`npm test`（Node 内置 test runner）分三组——归档重写（删中间轮 / 还原逐字节 / 坏尾帧与 seq 空洞拒绝）、宿主事件形状（`tool/call`、带 `sourceEventSeqs` 的 `tool/result`、step 记账、`surfaceOp` 替换，含删+还原往返）、以及网页端选择器契约（在 VM 里加载 `lib/client.js`，锁定 `data-chat-turn` / `data-conversation-session` 的解析和兜底扫描频率）。CI 在 `.github/workflows/ci.yml`（Node 22/24 + `npm pack --dry-run`）。
-- `DSH_TEST_ARCHIVE=<session.v4.jsonl.zstd 路径> npm run test:real`：在本机对**真实归档**只读跑一遍严格读取器（含 `validateSurface`）。CI 跳过，因为不把会话正文放进仓库。
+- `DSH_TEST_ARCHIVE=<session.v4.jsonl.zstd 路径> npm run test:real`：在本机对**真实归档**只读跑一遍严格读取器（含 `validateSurface`）。CI 跳过，因为不把会话正文放进仓库。最近一次（2026-11-29，宿主 `0.2.1-rc.5`）：本机一份 **94 轮、含 40 个 `compaction/*` 事件**的归档通过。
+- 测试文件随 npm 包一起发布（`files` 含 `test/`），装完后 `npm test` 也能跑，不必只从源码仓库跑。
 - 兼容性：对 DSH `0.2.1-rc.5` 验证过，并对当前 npm `latest` 的 `0.2.2-rc.5` 复核过，均为 `session.v4`。顶层 `engines.dsh` 声明为 `>=0.2.1-rc.5 <0.3.0-0`，宿主会在安装和 profile 启动时校验（按 `includePrerelease` 比较，0.2.x 的 rc/alpha 都能通过）；上界是故意的——归档格式未公开，0.3 可能改格式，`-0` 连 0.3.0 的预发布版也一起拒掉，与其静默冒写坏的风险，不如让 0.3.x 直接拒装。宿主是 Developer Preview，格式变化时读取会拒绝而不是猜。
 
 ## License

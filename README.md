@@ -186,7 +186,10 @@ The package name, plugin id, HTTP routes and state directory all changed:
     fallback scan runs.
 - `DSH_TEST_ARCHIVE=<path-to-session.v4.jsonl.zstd> npm run test:real` validates the
   strict reader against a real archive on your machine, read-only. CI skips it because
-  transcript data is not checked in.
+  transcript data is not checked in. Last run (2026-11-29, Host `0.2.1-rc.5`): a local
+  94-turn archive with 40 `compaction/*` events passed, including `validateSurface`.
+- The tests ship in the npm package (`files` includes `test/`), so `npm test` works
+  from an installed copy as well as from a git checkout.
 - `.github/workflows/ci.yml` runs syntax checks, the tests, and `npm pack --dry-run` on Node 22 and 24.
 
 ## Notes / limits
