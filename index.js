@@ -1,4 +1,4 @@
-// dsh-turn-recycle v2.2.3
+// dsh-turn-recycle v2.2.4
 // 单轮可还原删除 + 跨会话记忆。
 //
 // 设计前提（对着 DSH 0.2.1-rc.5 宿主源码核过）：

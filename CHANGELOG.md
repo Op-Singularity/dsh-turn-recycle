@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.2.4
+- **docs only; no runtime change.** README/README.zh now give the exact `version-exemptions`, `allow-version`, and `revoke-version` subcommands, verified against the installed 0.2.2-rc.5 CLI, and note that `dsh plugin --help` does not list them (it forwards to pnpm). The limits section now describes what a refused rewrite looks like to the user: the turn stays hidden in this plugin's view, the archive is left untouched, the operation stays queued, and the reason is in `<workspace>/.session-edits.error.json`.
+
 ## 2.2.3
 - **fix: the physical rewrite corrupted `data.turn` on `tool/result` replacement events.** Those events re-state an earlier turn's result and carry the *replaced* turn in `data.turn`; the rewriter set `data.turn` to the event's containing turn, so the Host's `foldSurface` rejected the archive ("tool/result surface replacement may change only content") — after the rewritten file had been swapped in. Found by folding a real 94-turn archive and a rewritten copy through `@deepseek-ai/dsh-session` `0.2.1-rc.5` **and** `0.2.2-rc.5`. Turn references are now remapped through an old→new table, never blanket-renumbered.
 - the rewriter now enforces the Host's tool/result replacement rule (exactly one shadowed node; only `message.content` may differ), so this class of damage is refused before the swap.
