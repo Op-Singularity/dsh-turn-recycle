@@ -1,9 +1,12 @@
 {
-  "name": "op-singularity-dsh-memory-local",
+  "name": "@opsingularity/dsh-memory-local",
   "version": "2.1.0",
   "description": "Cross-conversation memory for DeepSeek Harness: auto-injects a workspace MEMORY.md into every new session and exposes local session-archive search tools. No service, no API key, no cloud.",
   "author": "Op-Singularity",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "index.js",
   "scripts": {

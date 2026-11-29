@@ -35,11 +35,11 @@ A naively written memory plugin injects everything every turn. This one pays ~40
 
 > **Do not install the npm name `dsh-memory-local`.** npm has an unrelated package
 > by that name (maintainer `lishuangxi`). This project publishes as
-> `op-singularity-dsh-memory-local`.
+> `@opsingularity/dsh-memory-local`.
 
 ```bash
 # npm (once published)
-dsh plugin --profile desktop add op-singularity-dsh-memory-local
+dsh plugin --profile desktop add @opsingularity/dsh-memory-local
 
 # or directly from GitHub
 dsh plugin --profile desktop add github:Op-Singularity/dsh-memory-local#main

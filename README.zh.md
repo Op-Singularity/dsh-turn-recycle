@@ -42,11 +42,11 @@
 
 ## 安装
 
-> **不要安装 npm 上的 `dsh-memory-local`**：npm 同名包是另一个作者（`lishuangxi`）的项目。本插件发布名是 `op-singularity-dsh-memory-local`。
+> **不要安装 npm 上的 `dsh-memory-local`**：npm 同名包是另一个作者（`lishuangxi`）的项目。本插件发布名是 `@opsingularity/dsh-memory-local`。
 
 ```bash
 # npm（发布后）
-dsh plugin --profile desktop add op-singularity-dsh-memory-local
+dsh plugin --profile desktop add @opsingularity/dsh-memory-local
 
 # 或者直接从 GitHub 安装
 dsh plugin --profile desktop add github:Op-Singularity/dsh-memory-local#main
