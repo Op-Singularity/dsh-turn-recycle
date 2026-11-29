@@ -1,4 +1,4 @@
-// dsh-turn-recycle v2.2.2
+// dsh-turn-recycle v2.2.3
 // 单轮可还原删除 + 跨会话记忆。
 //
 // 设计前提（对着 DSH 0.2.1-rc.5 宿主源码核过）：
@@ -393,11 +393,20 @@ function mapSeqList(value, lookup, policy, label) {
   }
   return [...new Set(out)].sort((a, b) => a - b);
 }
-function transformEvent(ev, newSeq, newTurn, lookup) {
+function transformEvent(ev, newSeq, turnCtx, lookup) {
   const out = JSON.parse(JSON.stringify(ev));
   out.seq = newSeq;
   if (out.data && typeof out.data === 'object' && !Array.isArray(out.data)) {
-    if (typeof out.data.turn === 'number') out.data.turn = newTurn;
+    // data.turn 是「这一事件所说的轮号」，不一定是它所在那一轮的轮号：
+    // tool/result 之类的 surface 替换事件会重申更早一轮的结果（data.turn 指向被替换的那一轮），
+    // 宿主 assertToolResultRewrite 要求除 message.content 外与原事件逐字段相同。
+    // 所以只能按旧轮号查表重映射，不能统一改成所在轮。
+    if (typeof out.data.turn === 'number') {
+      let mappedTurn;
+      if (turnCtx.own && out.data.turn === turnCtx.own.oldN) mappedTurn = turnCtx.own.newN;
+      else mappedTurn = turnCtx.map.get(out.data.turn);
+      if (mappedTurn !== undefined) out.data.turn = mappedTurn;
+    }
     if (Array.isArray(out.data.messageSeqs)) {
       const mapped = mapSeqList(out.data.messageSeqs, lookup, 'drop', out.type + '.messageSeqs');
       if (mapped.length) out.data.messageSeqs = mapped; else delete out.data.messageSeqs;
@@ -472,8 +481,23 @@ function transformEvent(ev, newSeq, newTurn, lookup) {
   return out;
 }
 // 与宿主 Relationships.foldSurface 同构：replacement 的 start/end 必须在当前 surface 上，
-// 且被移除的 surface 节点必须都在 sourceEventSeqs 里。
-function validateSurface(events) {
+// 且被移除的 surface 节点必须都在 sourceEventSeqs 里。tool/result 替换还要满足宿主的
+// assertToolResultRewrite：除 message.content 外，data 必须与被替换事件逐字段相同。
+function jsonEqual(a, b) {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === b.length && a.every((v, i) => jsonEqual(v, b[i]));
+  const ka = Object.keys(a), kb = Object.keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && jsonEqual(a[k], b[k]));
+}
+function withoutToolContent(data) {
+  const rest = Object.assign({}, data || {});
+  rest.message = Object.assign({}, (data && data.message) || {}, { content: null });
+  return rest;
+}
+function validateSurface(events, { repair = false } = {}) {
   const SURFACE = new Set(['user/message', 'assistant/message', 'tool/result', 'system/message', 'developer/message']);
   const surface = [];
   let protectedHead;
@@ -483,7 +507,16 @@ function validateSurface(events) {
       const end = surface.indexOf(ev.data.shadowedRange.end);
       const expected = start < 0 || end < start ? [] : surface.slice(start, end + 1);
       if (expected.length !== ev.data.shadowedSeqs.length || expected.some((seq, i) => seq !== ev.data.shadowedSeqs[i])) {
-        throw new Error(ev.type + ' seq ' + ev.seq + ' shadowedSeqs do not name an exact current surface span (range ' + JSON.stringify(ev.data.shadowedRange) + ', expected ' + expected.length + ' [' + expected.slice(0, 6).join(',') + '…], got ' + ev.data.shadowedSeqs.length + ' [' + ev.data.shadowedSeqs.slice(0, 6).join(',') + '…], surface ' + surface.length + ')');
+        // 还原轮次后，compaction 的 shadowed 列表会比当时的 span 少几个节点（删除时被过滤掉，
+        // 还原记录里没有这份信息）。只要现有列表是当前 span 的**保序子序列**，补全就是无损的：
+        // 删除时两者相等（不变），还原时差集正好是刚插回来的节点。
+        let p = 0;
+        for (const seq of expected) if (p < ev.data.shadowedSeqs.length && ev.data.shadowedSeqs[p] === seq) p += 1;
+        if (repair && p === ev.data.shadowedSeqs.length) {
+          ev.data.shadowedSeqs = expected;
+        } else {
+          throw new Error(ev.type + ' seq ' + ev.seq + ' shadowedSeqs do not name an exact current surface span (range ' + JSON.stringify(ev.data.shadowedRange) + ', expected ' + expected.length + ' [' + expected.slice(0, 6).join(',') + '…], got ' + ev.data.shadowedSeqs.length + ' [' + ev.data.shadowedSeqs.slice(0, 6).join(',') + '…], surface ' + surface.length + ')');
+        }
       }
     }
     if (!SURFACE.has(ev.type)) continue;
@@ -500,7 +533,27 @@ function validateSurface(events) {
     if (first < 0 || last < 0 || last < first) throw new Error(ev.type + ' replacement range is not on the current surface');
     const removed = surface.slice(first, last + 1);
     const sources = ev.sourceEventSeqs !== undefined ? expandSeqList(ev.sourceEventSeqs) : [];
-    if (removed.some((seq) => !sources.includes(seq))) throw new Error('replacement sourceEventSeqs omit a shadowed surface node');
+    if (repair) {
+      // 宿主对 sourceEventSeqs 只做集合语义（必须覆盖全部被遮蔽节点，允许多余的源）。
+      // 还原插入的节点会漏在原列表之外；补齐时保留原有额外源。缺失节点按 surface
+      // 顺序插到第一个「在 span 里排得更靠后」的已有源之前，既有顺序不动。
+      const missing = removed.filter((seq) => !sources.includes(seq));
+      if (missing.length > 0) {
+        const rank = new Map(removed.map((seq, i) => [seq, i]));
+        for (const seq of missing) {
+          const at = sources.findIndex((other) => rank.has(other) && rank.get(other) > rank.get(seq));
+          if (at < 0) sources.push(seq); else sources.splice(at, 0, seq);
+        }
+        ev.sourceEventSeqs = sources.slice();
+      }
+    }
+    if (removed.some((seq) => !sources.includes(seq))) throw new Error(ev.type + ' seq ' + ev.seq + ' replacement sourceEventSeqs omit a shadowed surface node');
+    if (ev.type === 'tool/result') {
+      if (removed.length !== 1) throw new Error('tool/result replacement must shadow exactly one current node');
+      const original = events[removed[0]];
+      if (!original || original.type !== 'tool/result') throw new Error('tool/result replacement must target a current tool/result');
+      if (!jsonEqual(withoutToolContent(original.data), withoutToolContent(ev.data))) throw new Error('tool/result replacement may change only message.content');
+    }
     if (protectedHead !== undefined && removed.includes(protectedHead)) {
       if (ev.type !== 'system/message' || removed.length !== 1) throw new Error('surface replacement cannot shadow the protected system head');
       protectedHead = ev.seq;
@@ -577,20 +630,26 @@ function rewriteArchive(s, { removeTurns, restore }) {
   }
   finalTurns.sort((a, b) => (Number(a.time) || 0) - (Number(b.time) || 0));
 
+  // 旧轮号 -> 新轮号（还原块里的事件按自己的旧轮号查不到，由 turnCtx.own 兜底）
+  const turnIndex = new Map(finalTurns.map((t, i) => [t, i + 1]));
+  const globalTurnMap = new Map();
+  for (const t of finalTurns) if (!t.inserted) globalTurnMap.set(t.n, turnIndex.get(t));
+
   // 第一遍：给所有保留事件分配新 seq，建立 oldSeq -> newSeq
   const assignments = [];
   let nextSeq = 0;
   const globalMap = new Map();
-  for (const ev of parsed.preamble) { globalMap.set(ev.seq, nextSeq); assignments.push({ ev, seq: nextSeq, turn: 0, map: globalMap, inserted: false }); nextSeq += 1; }
+  for (const ev of parsed.preamble) { globalMap.set(ev.seq, nextSeq); assignments.push({ ev, seq: nextSeq, turnCtx: { map: globalTurnMap, own: null }, map: globalMap, inserted: false }); nextSeq += 1; }
   const insertedMaps = new Map();
   for (let i = 0; i < finalTurns.length; i++) {
     const t = finalTurns[i];
     const local = t.inserted ? new Map() : null;
     if (local) insertedMaps.set(t, local);
+    const turnCtx = { map: globalTurnMap, own: t.inserted ? { oldN: t.n, newN: i + 1 } : null };
     for (const ev of t.events) {
       if (!t.inserted) globalMap.set(ev.seq, nextSeq);
       else local.set(ev.seq, nextSeq);
-      assignments.push({ ev, seq: nextSeq, turn: i + 1, map: t.inserted ? { local, global: globalMap } : { global: globalMap }, inserted: t.inserted });
+      assignments.push({ ev, seq: nextSeq, turnCtx, map: t.inserted ? { local, global: globalMap } : { global: globalMap }, inserted: t.inserted });
       nextSeq += 1;
     }
   }
@@ -598,15 +657,15 @@ function rewriteArchive(s, { removeTurns, restore }) {
   const outPreamble = [];
   const outTurns = [];
   let idx = 0;
-  for (const ev of parsed.preamble) { outPreamble.push(transformEvent(ev, assignments[idx].seq, 0, lookupFor(assignments[idx].map))); idx += 1; }
+  for (const ev of parsed.preamble) { outPreamble.push(transformEvent(ev, assignments[idx].seq, assignments[idx].turnCtx, lookupFor(assignments[idx].map))); idx += 1; }
   for (const t of finalTurns) {
     const lines = [];
-    for (const ev of t.events) { lines.push(transformEvent(ev, assignments[idx].seq, assignments[idx].turn, lookupFor(assignments[idx].map))); idx += 1; }
+    for (const ev of t.events) { lines.push(transformEvent(ev, assignments[idx].seq, assignments[idx].turnCtx, lookupFor(assignments[idx].map))); idx += 1; }
     outTurns.push(lines);
   }
   const allEvents = [...outPreamble, ...outTurns.flat()];
   validateArchiveEvents(allEvents);
-  validateSurface(allEvents);
+  validateSurface(allEvents, { repair: true });
 
   const turnTexts = outTurns.map((lines) => lines.map((e) => JSON.stringify(e)).join('\n') + '\n');
   const preambleLines = outPreamble.map((e) => JSON.stringify(e));

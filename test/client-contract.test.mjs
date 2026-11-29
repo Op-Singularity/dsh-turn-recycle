@@ -10,14 +10,18 @@ import vm from 'node:vm';
 
 const source = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
 
-function loadClient(overrides = {}) {
+function loadClient(overrides = {}, src = source) {
   let mod;
   const fakeEl = () => ({
     style: {}, hidden: false, title: '', textContent: '', className: '', onclick: null,
     setAttribute() {}, removeAttribute() {}, appendChild() {}, remove() {}, addEventListener() {},
     insertAdjacentElement() {},
   });
-  const document = Object.assign({
+  // Keep the caller's document object as the sandbox document (same identity): the
+  // client reads `document.hidden` from its closure, so a test that flips `hidden`
+  // on a *copy* would never reach the code under test.
+  const document = overrides.document || {};
+  const defaults = {
     hidden: false,
     title: 'test',
     head: { appendChild() {} },
@@ -27,7 +31,8 @@ function loadClient(overrides = {}) {
     createElement: fakeEl,
     addEventListener() {},
     removeEventListener() {},
-  }, overrides.document || {});
+  };
+  for (const k of Object.keys(defaults)) if (!(k in document)) document[k] = defaults[k];
   const sandbox = {
     document,
     location: { href: 'http://localhost/' },
@@ -48,7 +53,7 @@ function loadClient(overrides = {}) {
     },
   };
   sandbox.globalThis = sandbox;
-  vm.runInNewContext(source, sandbox, { filename: 'lib/client.js' });
+  vm.runInNewContext(src, sandbox, { filename: 'lib/client.js' });
   return mod;
 }
 
@@ -103,27 +108,58 @@ test('turn/root lookup uses closest() on the Host attributes, not message text',
   assert.equal(rootOf(null), null);
 });
 
-test('the periodic scan is a slow fallback and pauses while the tab is hidden', async () => {
-  // Behaviour, not source text: run apply() with a fake timer, then invoke the
-  // recorded callback. The scan itself is observed through document.querySelectorAll.
+// The fallback-timer contract, as a reusable scenario so the mutation test below
+// can prove these assertions actually fail when the guard is removed.
+async function timerScenario(src = source) {
   let interval = null;
   let polls = 0;
   const document = {
     querySelectorAll: () => { polls += 1; return []; },
   };
-  const mod = loadClient({ document, setInterval: (fn, ms) => { interval = { fn, ms }; return 42; } });
+  const mod = loadClient({ document, setInterval: (fn, ms) => { interval = { fn, ms }; return 42; } }, src);
   mod.apply({ effect: (fn) => fn() });
 
-  assert.ok(interval, 'apply() registers a fallback timer');
-  assert.ok(interval.ms >= 5000, 'fallback interval should be at least 5s, got ' + interval.ms);
+  if (!interval) throw new Error('apply() registers a fallback timer');
+  if (!(interval.ms >= 5000)) throw new Error('fallback interval should be at least 5s, got ' + interval.ms);
 
+  // scan() is async and re-entrancy-guarded: wait until the initial scan started by
+  // apply() has settled, otherwise "no change" could just mean "a scan was already
+  // running", and a later change could be that very initial scan finishing.
+  const quiesce = async () => {
+    let stable = 0;
+    let prev = -1;
+    for (let i = 0; i < 200 && stable < 2; i++) {
+      prev = polls;
+      await new Promise((r) => setImmediate(r));
+      if (polls === prev) stable += 1; else stable = 0;
+    }
+    if (stable < 2) throw new Error('scan never settled');
+  };
+  await quiesce();
   const before = polls;
+  if (before === 0) throw new Error('initial scan never touched the DOM');
+
   document.hidden = true;
   interval.fn();
-  assert.equal(polls, before, 'hidden tab must not scan');
+  await quiesce();
+  if (polls !== before) throw new Error('hidden tab must not scan (polls ' + before + ' -> ' + polls + ')');
 
   document.hidden = false;
   interval.fn();
-  await new Promise((r) => setImmediate(r));
-  assert.ok(polls > before, 'visible tab scans on the fallback tick');
+  await quiesce();
+  if (!(polls > before)) throw new Error('visible tab scans on the fallback tick');
+}
+
+test('the periodic scan is a slow fallback and pauses while the tab is hidden', async () => {
+  await timerScenario();
+});
+
+// Self-proving test: the same scenario must fail on a client that drops the hidden-tab
+// guard. Without this, a refactor could quietly turn the test above into a no-op (it
+// did exactly that before: the hidden flag was flipped on a copy of the sandbox
+// document, and assertions ran before the async scan had touched the DOM).
+test('the timer test has teeth: a client without the hidden guard fails it', async () => {
+  const mutated = source.replace(/if \(!document\.hidden\)\s*scan\(\);/, 'scan();');
+  assert.notEqual(mutated, source, 'mutation target not found — update the mutation if the guard was rewritten');
+  await assert.rejects(timerScenario(mutated), /hidden tab must not scan/);
 });

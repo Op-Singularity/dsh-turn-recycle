@@ -1,6 +1,6 @@
 {
   "name": "@opsingularity/dsh-turn-recycle",
-  "version": "2.2.2",
+  "version": "2.2.3",
   "description": "Restorable single-turn delete for DeepSeek Harness sessions: send one Q&A turn to a recycle bin, restore it at its original turn, and rewrite the archive only when you opt in. Also injects a light workspace memory index. No service, no API key, no cloud.",
   "author": "Op-Singularity",
   "license": "MIT",

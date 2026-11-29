@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.3
+- **fix: the physical rewrite corrupted `data.turn` on `tool/result` replacement events.** Those events re-state an earlier turn's result and carry the *replaced* turn in `data.turn`; the rewriter set `data.turn` to the event's containing turn, so the Host's `foldSurface` rejected the archive ("tool/result surface replacement may change only content") — after the rewritten file had been swapped in. Found by folding a real 94-turn archive and a rewritten copy through `@deepseek-ai/dsh-session` `0.2.1-rc.5` **and** `0.2.2-rc.5`. Turn references are now remapped through an old→new table, never blanket-renumbered.
+- the rewriter now enforces the Host's tool/result replacement rule (exactly one shadowed node; only `message.content` may differ), so this class of damage is refused before the swap.
+- **test fix**: the client fallback-timer test was a no-op — it flipped `hidden` on a copy of the sandbox document and asserted before the async scan had run. It now keeps document identity and waits for the scan to settle; a second test proves the assertions fail on a client without the hidden guard.
+- **restore after a physical delete now works on compacted archives.** Deleting a turn filters its nodes out of a compaction replacement's `data.shadowedSeqs` / `sourceEventSeqs`; restoring re-inserts those nodes, and a repair pass widens the lists in surface order while keeping extra (non-surface) source citations. Verified on the same real 94-turn archive: delete turn 48 → restore reproduces the original file **byte for byte**, and `foldSurface` from `dsh-session` 0.2.1-rc.5 and 0.2.2-rc.5 both accept delete and restore. The repair only fires when the stored list is a lossless in-order subsequence of the current span; anything else still fails closed (`.session-edits.error.json`). Added a host-shaped fixture that pins this, and a mutation check showing the repair is required.
+- docs: Host refusal behaviour when `engines.dsh` does not match (plugin row disabled + stderr warning, exact-version exemption) and a self-check command; 0.2.2 evidence scoped to the `foldSurface` cross-check.
+
 ## 2.2.2
 - **tests now ship in the npm package** (`files` includes `test/`), so `npm test` works from an installed copy, not only from a git checkout.
 - the client selector-contract test no longer greps the source for the `setInterval(...)` line; it injects a fake timer, runs `apply()`, and asserts the observed behaviour — a ≥5s fallback that skips hidden tabs and scans when visible. Reformatting `client.js` no longer fails the test.

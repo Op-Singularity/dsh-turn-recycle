@@ -158,13 +158,28 @@ The package name, plugin id, HTTP routes and state directory all changed:
 
 ## Compatibility
 
-- Tested against **DeepSeek Harness 0.2.1-rc.5** and re-checked against **0.2.2-rc.5**
-  (the current npm `latest`), `session.v4` archives.
-- Top-level `engines.dsh` is declared as `>=0.2.1-rc.5 <0.3.0-0`, which the Host
-  enforces at install and profile startup (with `includePrerelease`, so 0.2.x
-  prereleases pass). The upper bound is deliberate: the archive format is undocumented
-  and a 0.3 line may change it — `-0` also excludes 0.3.0 prereleases. A 0.3.x install
-  is refused rather than silently risking a rewrite.
+- **Tested against DeepSeek Harness 0.2.1-rc.5** (`session.v4`): a real 94-turn archive
+  with compactions is read and rewritten, and the result is re-read. Deleting a turn
+  inside a compaction span and then restoring it reproduces the original file byte for
+  byte.
+- **0.2.2-rc.5** is checked at the layer the Host folds: `foldSurface` from
+  `@deepseek-ai/dsh-session@0.2.2-rc.5` accepts the original archive, the archive after
+  the delete, and the archive after the restore. The 0.2.2 event vocabulary is identical
+  apart from the added `team/mode`. No archive *written by* a 0.2.2 Host has been
+  through the reader yet (the desktop app on the test machine is 0.2.1-rc.5), so 0.2.2
+  is "semantics checked", not "writer exercised".
+- Top-level `engines.dsh` is `>=0.2.1-rc.5 <0.3.0-0`. The Host compares it with
+  `includePrerelease`, so 0.2.x rc/alpha builds pass and the bound only cuts at 0.3.
+  The upper bound is deliberate: the archive format is undocumented and a 0.3 line may
+  change it — `-0` also excludes 0.3.0 prereleases.
+- If the running Host is outside the range, installation/profile startup **do not load
+  the plugin**: the profile still opens, the plugin's row is disabled and a warning goes
+  to stderr. The visible symptom is missing 🗑/♻ and tools, not a crash. An exact
+  `package@version` exemption overrides this (`dsh plugin allow-version
+  <pkg@version> --dsh-version <exact> --accept-risk`) — don't use it unless you accept
+  the archive-format risk.
+- Self-check: compare `dsh --version` with the range above, and run
+  `dsh plugin --profile desktop version-exemptions` to see exemptions and warnings.
 - The Host is a Developer Preview. The reader is strict: an unknown or changed format
   is refused, not guessed.
 - The DOM layer depends on `data-conversation-session` / `data-chat-turn`; if the Host changes those attributes, the buttons disappear but the Host is unaffected.
@@ -188,6 +203,17 @@ The package name, plugin id, HTTP routes and state directory all changed:
   strict reader against a real archive on your machine, read-only. CI skips it because
   transcript data is not checked in. Last run (2026-11-29, Host `0.2.1-rc.5`): a local
   94-turn archive with 40 `compaction/*` events passed, including `validateSurface`.
+- Cross-version check (2026-11-29): the same archive and rewritten copies (one turn
+  deleted, then restored) pass `foldSurface` from `@deepseek-ai/dsh-session` `0.2.1-rc.5`
+  and `0.2.2-rc.5`. This caught a rewrite bug in 2.2.2 — `tool/result` replacement events
+  carry the *replaced* turn in `data.turn`, and blanket renumbering made the Host reject
+  the archive. 2.2.3 remaps turn references through a table, and the test suite now
+  pins the Host's "tool/result replacement may change only message.content" rule. The
+  restore pass also widens a compaction replacement's `data.shadowedSeqs` and
+  `sourceEventSeqs`; the fixture test fails if that repair is disabled.
+- The client contract test covers attribute parsing and the fallback timer;
+  `MutationObserver` and `setTimeout` are stubs there, so it is not evidence that the
+  buttons work in a live UI.
 - The tests ship in the npm package (`files` includes `test/`), so `npm test` works
   from an installed copy as well as from a git checkout.
 - `.github/workflows/ci.yml` runs syntax checks, the tests, and `npm pack --dry-run` on Node 22 and 24.
@@ -197,6 +223,12 @@ The package name, plugin id, HTTP routes and state directory all changed:
 - The archive reader decodes **multi-frame zstd** with the host's structural frame scanner (not a magic-byte split); the first frame must be exactly the header, every frame must end on a record, and `seq` / `turn` must be contiguous.
 - `session_search` reads sessions newest-first and stops at the hit cap, but it must decompress each scanned session — a large history costs a second or two.
 - Injection is per session id, keyed on `size:mtimeMs`, so editing `MEMORY.md` mid-session re-injects once.
+- A turn inside a compaction's shadowed span is handled by widening the stored
+  `shadowedSeqs` / `sourceEventSeqs` as nodes are deleted and re-inserted (byte-identical
+  round trip on the test archive). The rewrite still fails closed — original untouched,
+  error in `.session-edits.error.json` — when that widening cannot be proven lossless
+  (the stored list is not an in-order subsequence of the current span) or when the
+  protected system head would be removed. Hide-only delete and restore still work then.
 - **`/api/dsh-turn-recycle/current` is retired** (HTTP 410). The v2 client does not call it; it reads `data-conversation-session` / `data-chat-turn` from the Host's DOM. Do not use an empty `/current` as a diagnostic for "no current session".
 - `tools/apply-pending.mjs` refuses to run while `DeepSeek Harness.exe` is running; quit DSH first. `tools/prune-backups.mjs` keeps the newest two backups plus the largest one per session and is dry-run by default (`--apply` to delete).
 

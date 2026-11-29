@@ -25,7 +25,7 @@ There is exactly one: turning a deleted turn's queue entry into a real archive r
 
 Every automatic/explicit rewrite is refused unless the session is not open in the Host (`agents` registry) and is not the live session; the offline tool additionally refuses while `DeepSeek Harness.exe` is running and **fails closed** when it cannot inspect the process (asks for `--force`).
 
-DSH is a Developer Preview and the archive format is reverse-engineered for `session.v4` (tested on `0.2.1-rc.5`, re-checked on `0.2.2-rc.5`). The plugin refuses Host versions outside `>=0.2.1-rc.5 <0.3.0-0` via top-level `engines.dsh`. Back up `~/.dsh/sessions` before enabling physical rewrite; use the hide-only path for important sessions.
+DSH is a Developer Preview and the archive format is reverse-engineered for `session.v4` (tested on `0.2.1-rc.5`; for `0.2.2-rc.5`, its own `dsh-session` fold code accepts the original archive and rewritten copies after both a delete and a restore, but no 0.2.2-written archive has been exercised yet). The plugin refuses Host versions outside `>=0.2.1-rc.5 <0.3.0-0` via top-level `engines.dsh`. Back up `~/.dsh/sessions` before enabling physical rewrite; use the hide-only path for important sessions.
 
 ## Reporting
 
