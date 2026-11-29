@@ -1,8 +1,9 @@
-# dsh-memory-local — mounts the plugin on the host plane.
-# Installed by `dsh plugin --profile <name> add dsh-memory-local`.
+# op-singularity-dsh-memory-local — mounts the plugin on the host plane.
+# Installed by `dsh plugin --profile <name> add op-singularity-dsh-memory-local`
+# (or the GitHub spec in README.md).
 # To turn it off without uninstalling, add to the profile's own cordis.patch.yml:
 #   - id: dsh-memory-local
 #     disabled: true
 - insert:
     - id: dsh-memory-local
-      name: "dsh-memory-local"
+      name: "op-singularity-dsh-memory-local"

@@ -1,13 +1,13 @@
-// dsh-memory-local v2.0.0
+// dsh-memory-local v2.1.0
 // 跨会话记忆 + 会话逐轮管理。
 //
-// v2 的设计前提（都是对着 DSH 宿主源码核过的）：
-// 1. 轮次身份 = turn/start 事件里的 data.turn（宿主自己的轮号），不是“第几个 turn”。
-//    网页端每个 flow item 都带 data-chat-turn，和宿主轮号一致；删除/隐藏/还原全用它。
-// 2. 宿主没有“删一轮”的 API，而且会话写入时持有内核锁。运行中的会话绝不改归档文件。
-//    网页端删除 = 立刻隐藏 + 落一条 pending；物理重写只在插件启动时、或会话被关闭(agent/disposed)后做。
-// 3. 归档格式：多帧 zstd；第一帧必须正好一行 header；每帧必须落在 JSONL 记录边界上；帧带校验和。
-//    读取用结构化帧扫描（照抄宿主的 scanZstdFrames），坏帧一律报错，绝不静默丢事件。
+// 设计前提（对着 DSH 0.2.1-rc.5 宿主源码核过）：
+// 1. 轮次身份 = turn/start 事件里的 data.turn（宿主自己的轮号），网页端用 data-chat-turn。
+// 2. 宿主没有公开的“删一轮”API，且会话写入持有内核锁。运行中的会话绝不该改归档文件。
+//    网页端删除 = 立刻隐藏 + 落一条 pending；物理重写默认不自动执行，必须显式
+//    session_apply_pending / tools/apply-pending，或工作区 .session-rewrite-enabled 才在会话关闭后执行。
+// 3. 归档格式：多帧 zstd；第一帧正好一行 header；每帧落在 JSONL 记录边界；seq 从 0 连续、
+//    turn 从 1 连续；读取用结构化帧扫描，坏帧报错，绝不静默丢事件。
 import { readFileSync, writeFileSync, appendFileSync, readdirSync, statSync, existsSync, renameSync, copyFileSync, unlinkSync, mkdirSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
@@ -805,6 +805,12 @@ export function apply(ctx) {
       return !!(agents && typeof agents.get === 'function' && agents.get(sid));
     } catch { return false; }
   };
+  // 默认只做“隐藏 + 排队”。关闭会话时自动物理重写是可选行为：
+  // 工作区有 .session-rewrite-enabled，或显式设置 DSH_MEMORY_AUTO_REWRITE=1。
+  // 离线 apply-pending / session_apply_pending 是显式动作，不受此开关限制。
+  const autoRewriteEnabled = (workspace) =>
+    process.env.DSH_MEMORY_AUTO_REWRITE === '1' ||
+    !!(workspace && existsSync(path.join(workspace, '.session-rewrite-enabled')));
 
   ctx.on('agent/pre-step', async (args, next) => {
     const decision = await next();
@@ -815,6 +821,7 @@ export function apply(ctx) {
       if (cwd) currentWorkspace = cwd;
       rememberCwd(sid, cwd);
       if (!decision || decision.kind !== 'enter') return decision;
+      if (process.env.DSH_MEMORY_NO_INJECT === '1') return decision;
       const p = memPath(args?.agent);
       if (!existsSync(p)) return decision;
       const st = statSync(p);
@@ -851,6 +858,7 @@ export function apply(ctx) {
       if (!sid) return;
       seen.delete(sid);
       for (const w of new Set([cwd, ...workspaceRoots()].filter(Boolean))) {
+        if (!autoRewriteEnabled(w)) continue; // 默认不在关闭时自动重写
         try { flushPendingFor(w, sid, { force: true }); } catch {}
       }
     } catch {}
@@ -864,6 +872,7 @@ export function apply(ctx) {
       if (!sid) return;
       seen.delete(sid);
       for (const w of new Set([cwd, ...workspaceRoots()].filter(Boolean))) {
+        if (!autoRewriteEnabled(w)) continue; // 默认不在关闭时自动重写
         try { flushPendingFor(w, sid, { force: true }); } catch {}
       }
     } catch {}
@@ -996,7 +1005,7 @@ export function apply(ctx) {
 
     reg({
       name: 'session_recycle',
-      description: '把指定轮次移入回收站（可还原）。按宿主轮号；或用 from 表示“从这一轮起（含）全部”。删除会立即在网页端隐藏，物理重写在会话关闭/退出 DSH 后执行（不在启动时抢写）。',
+      description: '把指定轮次移入回收站（可还原）。按宿主轮号；或用 from 表示“从这一轮起（含）全部”。删除会立即在网页端隐藏；默认只排队，物理重写需要显式 session_apply_pending / tools/apply-pending，或工作区存在 .session-rewrite-enabled 才会在会话关闭后自动执行。',
       parameters: { type: 'object', properties: { session: { type: 'string' }, turns: { type: 'string' }, from: { type: 'string' } }, required: ['session'] },
       output: outSpec,
       async execute(a, exec) {
@@ -1006,7 +1015,7 @@ export function apply(ctx) {
         const from = a && a.from !== undefined ? parseInt(String(a.from), 10) : undefined;
         const r = doRecycle(workspace, s, { turns: parseTurnArgs(a), from: Number.isFinite(from) ? from : undefined });
         if (!r.ok) return r.error || 'failed';
-        if (r.id && !r.dedup) return 'queued recycle turn(s) ' + r.dropped.join(',') + ' → ' + r.id + ' | 会话关闭/退出 DSH 后物理生效';
+        if (r.id && !r.dedup) return 'queued recycle turn(s) ' + r.dropped.join(',') + ' → ' + r.id + ' | 默认仅排队；显式 session_apply_pending/apply-pending，或工作区存在 .session-rewrite-enabled 时才会物理重写';
         return 'already queued turn(s) ' + r.dropped.join(',');
       },
     });
@@ -1025,7 +1034,7 @@ export function apply(ctx) {
 
     reg({
       name: 'recycle_restore',
-      description: '从回收站还原某条目。若删除还没物理生效，会直接取消；否则排队到会话关闭/退出 DSH 时插回原位。',
+      description: '从回收站还原某条目。若删除还没物理生效，会直接取消；否则排队，物理插回同样需要显式 apply 或 .session-rewrite-enabled。',
       parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
       output: outSpec,
       async execute(a, exec) {
@@ -1038,7 +1047,7 @@ export function apply(ctx) {
         const r = doRestore(workspace, s, rec);
         if (!r.ok) return r.error || 'restore failed';
         if (r.canceled) return '已取消这次删除，轮次本来就在归档里: ' + r.restored.join(',');
-        return 'queued restore ' + rec.id + '（关闭/重开会话后生效）';
+        return 'queued restore ' + rec.id + '（显式 apply 后生效；启用 .session-rewrite-enabled 时会在会话关闭后自动执行）';
       },
     });
 
@@ -1318,4 +1327,10 @@ export const __internals = {
   decodeAllStrict,
   splitTurns,
   rewriteArchive,
+  parseArchiveEvents,
+  validateArchiveEvents,
+  validateSurface,
+  parseRecordTurn,
+  buildBlocks,
+  zframe,
 };

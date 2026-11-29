@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax check
+        run: |
+          node --check index.js
+          node --check lib/client.js
+          node --check tools/apply-pending.mjs
+          node --check tools/prune-backups.mjs
+      - name: Fixture tests (archive rewrite invariants)
+        run: node --test
+      - name: Package dry-run
+        run: npm pack --dry-run

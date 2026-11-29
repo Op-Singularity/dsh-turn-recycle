@@ -1,9 +1,18 @@
 {
-  "name": "dsh-memory-local",
+  "name": "op-singularity-dsh-memory-local",
   "version": "2.1.0",
   "description": "Cross-conversation memory for DeepSeek Harness: auto-injects a workspace MEMORY.md into every new session and exposes local session-archive search tools. No service, no API key, no cloud.",
+  "author": "Op-Singularity",
+  "license": "MIT",
   "type": "module",
   "main": "index.js",
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check lib/client.js"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./lib/client.js",
@@ -27,10 +36,13 @@
     "memory",
     "cross-session",
     "context",
-    "session-archive"
+    "session-archive",
+    "session-management"
   ],
-  "license": "MIT",
   "dsh": {
+    "engines": {
+      "dsh": ">=0.2.1-rc.5"
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     },

@@ -3,6 +3,7 @@ node_modules/
 token.txt
 .session-edits*
 .session-recycle/
+.session-rewrite-enabled
 *.bak-*
 *.tmp
 *.zstd

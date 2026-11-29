@@ -6,6 +6,11 @@
 - `tools/apply-pending.mjs`: the DSH-running check now **fails closed** — if the process cannot be inspected it refuses (exit 2) instead of assuming DSH is stopped.
 - README (en/zh) gained a **Safety model** section; added `SECURITY.md`.
 - removed the hard-coded local path from the offline tool's usage comment.
+- **physical rewrite is now opt-in**: UI delete is hide-only + restorable queue by default. Auto-rewrite on session dispose requires `.session-rewrite-enabled` in the workspace (or `DSH_MEMORY_AUTO_REWRITE=1`); explicit `session_apply_pending` / `tools/apply-pending` still work.
+- install docs now use `github:Op-Singularity/dsh-memory-local#main`; warns that npm's `dsh-memory-local` is an unrelated package. Official link corrected to `deepseek-ai/deepseek-harness`.
+- `tools/*.cmd` no longer hard-code the author's paths; they find DSH's bundled Node via `%LOCALAPPDATA%` (fallback `where node`).
+- added fixture tests (`node --test`, Node's built-in runner) and GitHub Actions CI on Node 22/24; added `repository`/`homepage`/`bugs`/`engines`/`dsh.engines` metadata.
+- documented the `MEMORY.md` user-role injection as a prompt-injection surface; `DSH_MEMORY_NO_INJECT=1` disables injection.
 
 ## 2.0.5
 - **`/current` 正式废弃**：返回 410 + 说明，不再返回空 `sessionId`。v2 网页端不调用它；这样下一个维护者不会再把“空 current”误判为实例分裂或会话失效。
